@@ -8,11 +8,11 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from src.components.feature_engineering import PRIVATE_COLUMNS
 from src.utils.common import read_dataframe, resolve_path, save_dataframe
 from src.utils.load_config import load_config
 
 SAMPLE_SIZE = 10_000
-PRIVATE_COLUMNS = ["situs_street_num", "situs_street_name", "situs_zip", "deed_book", "deed_page"]
 
 
 def main():

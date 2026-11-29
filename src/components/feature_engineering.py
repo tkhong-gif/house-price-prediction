@@ -20,6 +20,9 @@ MIN_MOMENTUM_SALES = 30
 COUNT_RADIUS_MILES = 5
 MAX_DISTANCE_MILES = 20
 
+# Never saved in the feature table, so it can be uploaded to S3 as is.
+PRIVATE_COLUMNS = ["owner_name", "situs_street_num", "situs_street_name", "situs_zip", "deed_book", "deed_page"]
+
 ED_NAME_PATTERN = r"(?i:emergency department|emergency room)|\b(?:ER|ED)$"
 ED_NAME_EXCLUDED_CATS = ["veterinarian", "emergency_pet_hospital", "dental_clinic"]
 ED_HOSPITAL_NAMES = [
@@ -187,7 +190,7 @@ def run():
     clean["arms_length_sale"] = clean["arms_length_sale"].astype(bool)
     places = read_dataframe(processed_path, "nc_places_map.csv")
 
-    features = build_features(clean, places)
+    features = build_features(clean, places).drop(columns=PRIVATE_COLUMNS, errors="ignore")
     save_dataframe(features, features_path, "properties_features.csv")
     return features
 

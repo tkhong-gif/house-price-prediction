@@ -69,6 +69,15 @@ uv run pytest
 
 ## Run on AWS (serverless)
 
+First, on your computer, build the feature table and upload it. The raw and processed county data (owner names, addresses) stay on your computer; the feature table is saved without addresses or deed numbers.
+
+```bash
+uv run python -m src.pipeline --only ingest,preprocess,features
+B=s3://YOUR-BUCKET
+aws s3 mb $B
+aws s3 cp data/features/properties_features.csv $B/features/
+```
+
 **1. Create a SageMaker notebook instance**
 
 - In SageMaker AI, go to **Notebook instances → Create**.
@@ -76,13 +85,15 @@ uv run pytest
 - Under **Git repositories**, add `https://github.com/tkhong-gif/house-price-prediction.git`.
 - Give its IAM role S3 and Athena access.
 
-**2. Run the pipeline** (in JupyterLab, File → New → Terminal)
+**2. Train from the feature table** (in JupyterLab, File → New → Terminal)
 
 ```bash
 cd ~/SageMaker/house-price-prediction
 pip install uv
 uv sync
-nohup uv run python -m src.pipeline --only ingest,preprocess,features,train,evaluate > pipeline.log 2>&1 &
+B=s3://YOUR-BUCKET
+aws s3 cp $B/features/properties_features.csv data/features/
+nohup uv run python -m src.pipeline --only train,evaluate > pipeline.log 2>&1 &
 tail -f pipeline.log
 ```
 
@@ -92,10 +103,6 @@ Training takes about 75 minutes. Ctrl+C only stops watching the log; the run con
 
 ```bash
 B=s3://YOUR-BUCKET
-aws s3 mb $B
-aws s3 cp data/raw/merklenburg/Cama_Table_transformed.csv $B/raw/cama/
-aws s3 cp "data/raw/NC parquet/nc_places.parquet" $B/raw/places/
-aws s3 cp data/features/properties_features.csv $B/features/
 aws s3 cp reports/training_metrics.csv $B/athena/training_metrics/
 aws s3 sync output/models $B/models/ --exclude "demo/*"
 aws s3 sync reports $B/reports/
@@ -111,8 +118,7 @@ CREATE DATABASE IF NOT EXISTS house_price;
 
 ```sql
 CREATE EXTERNAL TABLE house_price.features (
-  county string, parcel_id string, situs_street_num string, situs_street_name string,
-  situs_city string, sale_price string, sale_date string, deed_book string, deed_page string,
+  county string, parcel_id string, situs_city string, sale_price string, sale_date string,
   land_value string, building_value string, total_value string, acreage string,
   land_use_class string, neighborhood_code string, year_built string, heated_area string,
   bedrooms string, bathrooms string, latitude string, longitude string,
