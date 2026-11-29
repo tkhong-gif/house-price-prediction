@@ -171,8 +171,8 @@ uv run python -m src.components.analysis                       # full feature ta
 ```
 
 Results on the full feature table (294,983 houses, 5 random 80/20 splits,
-mean ± standard deviation; the full report is
-[`reports/analysis/report.md`](reports/analysis/report.md)):
+mean ± standard deviation; running it writes the full report to
+`reports/analysis/report.md`, which is not kept on GitHub):
 
 | Model | MAE | Average error | R squared |
 |---|---|---|---|
