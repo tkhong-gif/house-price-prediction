@@ -40,8 +40,9 @@ def load_parcel(parcel_id):
     if not os.path.exists(path):
         sys.exit(f"{path} not found: download the feature table (see README, Full data)")
     columns = sorted(set(FEATURE_SETS["with_neighborhood_price"]) | {"parcel_id", TARGET})
-    table = pd.read_csv(path, usecols=columns)
-    rows = table[table["parcel_id"] == parcel_id]
+    table = pd.read_csv(path, usecols=columns, dtype={"parcel_id": str}, low_memory=False)
+    wanted = str(parcel_id).strip().lstrip("0")
+    rows = table[table["parcel_id"].str.strip().str.lstrip("0") == wanted]
     if rows.empty:
         sys.exit(f"parcel {parcel_id} is not in {path}")
     row = rows.iloc[0]
@@ -52,7 +53,7 @@ def main():
     """Print one house's estimate from every trained model."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--demo", action="store_true", help="use the demo model from bin/quick_train.py")
-    parser.add_argument("--parcel", type=float, help="estimate this real house from the feature table")
+    parser.add_argument("--parcel", help="estimate this real house from the feature table")
     args = parser.parse_args()
 
     models_dir = "demo/" if args.demo else ""
