@@ -69,80 +69,24 @@ uv run pytest
 
 ## Run on AWS (serverless)
 
-First, on your computer, build the feature table and upload it. The raw and processed county data (owner names, addresses) stay on your computer; the feature table is saved without addresses or deed numbers.
+One command runs the whole pipeline on AWS. A SageMaker Processing job downloads the county and places data, builds the features, trains and evaluates, then shuts itself down (about 1.5 hours, roughly $0.50 an hour). Only the feature table (no owner names, addresses or deed numbers), the models and the reports are saved to S3; the raw county data stays inside the job and is deleted with it. The script then creates the Athena tables over the S3 files. The job runs the last commit, not uncommitted changes.
+
+**1. One-time setup**
+
+- The AWS CLI signed in (`aws configure`) with region `us-east-1`.
+- A SageMaker execution role (SageMaker AI → Role manager, or an existing one) that can read and write the S3 bucket. SageMaker's default role policies cover buckets whose names start with `sagemaker-`. Get its ARN with `aws iam get-role --role-name ROLE_NAME --query Role.Arn --output text`.
+
+**2. Run**
 
 ```bash
-uv run python -m src.pipeline --only ingest,preprocess,features
-B=s3://YOUR-BUCKET
-aws s3 mb $B
-aws s3 cp data/features/properties_features.csv $B/features/
+uv run --extra aws python bin/run_on_aws.py --role ROLE_ARN
 ```
 
-**1. Create a SageMaker notebook instance**
+The bucket defaults to `sagemaker-us-east-1-ACCOUNT_ID` and is created if missing; `--bucket NAME` picks another. The script waits for the job, and Ctrl+C only stops waiting. Logs are in CloudWatch under `/aws/sagemaker/ProcessingJobs`. If you stopped waiting, run `uv run --extra aws python bin/run_on_aws.py --tables-only` once the job has finished.
 
-- In SageMaker AI, go to **Notebook instances → Create**.
-- Choose type `ml.m5.2xlarge` and a 50 GB volume.
-- Under **Git repositories**, add `https://github.com/tkhong-gif/house-price-prediction.git`.
-- Give its IAM role S3 and Athena access.
+**3. Query with Athena**
 
-**2. Train from the feature table** (in JupyterLab, File → New → Terminal)
-
-```bash
-cd ~/SageMaker/house-price-prediction
-pip install uv
-uv sync
-B=s3://YOUR-BUCKET
-aws s3 cp $B/features/properties_features.csv data/features/
-nohup uv run python -m src.pipeline --only train,evaluate > pipeline.log 2>&1 &
-tail -f pipeline.log
-```
-
-Training takes about 75 minutes. Ctrl+C only stops watching the log; the run continues.
-
-**3. Copy the results to S3**
-
-```bash
-B=s3://YOUR-BUCKET
-aws s3 cp reports/training_metrics.csv $B/athena/training_metrics/
-aws s3 sync output/models $B/models/ --exclude "demo/*"
-aws s3 sync reports $B/reports/
-```
-
-**4. Query the data with Athena**
-
-In the Athena query editor, set the query result location to `s3://YOUR-BUCKET/athena-results/`, then run these one at a time:
-
-```sql
-CREATE DATABASE IF NOT EXISTS house_price;
-```
-
-```sql
-CREATE EXTERNAL TABLE house_price.features (
-  county string, parcel_id string, situs_city string, sale_price string, sale_date string,
-  land_value string, building_value string, total_value string, acreage string,
-  land_use_class string, neighborhood_code string, year_built string, heated_area string,
-  bedrooms string, bathrooms string, latitude string, longitude string,
-  arms_length_sale string, area string, property_age string, price_per_sqft string,
-  neighborhood_median_price_per_sqft string, neighborhood_sale_count string,
-  price_momentum string, education_nearest_miles string, places_count string,
-  health_care_share string, emergency_fire_miles string, emergency_police_miles string,
-  emergency_medical_miles string, activity_share string
-)
-ROW FORMAT SERDE 'org.apache.hadoop.hive.serde2.OpenCSVSerde'
-LOCATION 's3://YOUR-BUCKET/features/'
-TBLPROPERTIES ('skip.header.line.count'='1');
-```
-
-```sql
-CREATE EXTERNAL TABLE house_price.training_metrics (
-  feature_set string, model string, rmse string, mae string, r2 string, mape string
-)
-ROW FORMAT SERDE 'org.apache.hadoop.hive.serde2.OpenCSVSerde'
-LOCATION 's3://YOUR-BUCKET/athena/training_metrics/'
-TBLPROPERTIES ('skip.header.line.count'='1');
-```
-
-Example query:
+The database is `house_price`, with tables `features` and `training_metrics`. Every column is a string, so cast numbers. If the Athena query editor asks for a result location, use `s3://BUCKET/athena-results/`.
 
 ```sql
 SELECT area, COUNT(*) AS houses,
@@ -151,27 +95,13 @@ FROM house_price.features
 GROUP BY area ORDER BY median_value DESC;
 ```
 
-**5. Estimate a house with the model from S3**
-
-In the terminal, add the project as a notebook kernel:
+**4. Estimate a house with the models from S3** (downloads about 2 GB)
 
 ```bash
-uv run python -m ipykernel install --user --name hpp --display-name "hpp (3.14)"
+aws s3 sync s3://BUCKET/models/ output/models/ --exclude "finetuned/*"
+aws s3 cp s3://BUCKET/reports/training_metrics.csv reports/
+uv run python bin/predict_example.py
 ```
-
-Open a new notebook with the **hpp (3.14)** kernel and run:
-
-```python
-import os, subprocess
-os.chdir("/home/ec2-user/SageMaker/house-price-prediction")
-subprocess.run(["aws", "s3", "sync", "s3://YOUR-BUCKET/models/", "output/models/"], check=True)
-
-from src.components import predict
-print("best model:", predict.best_model_name())
-print(f"estimate: ${predict.predict_total_value(predict.EXAMPLE_HOUSE):,.0f}")
-```
-
-**6. Stop the instance** when you are done: **Notebook instances → Actions → Stop**. After a restart, run `pip install uv`, `uv sync` and the kernel command again.
 
 ## Contact
 
