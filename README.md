@@ -18,11 +18,11 @@ Tested on about 59,000 homes the model never saw:
 
 | Model | Average error | R² |
 |---|---|---|
-| **Gradient boosting (best)** | **5.1%** | **0.95** |
-| Random forest | 5.5% | 0.93 |
+| **Gradient boosting (best)** | **5.1%** | **0.96** |
+| Random forest | 5.6% | 0.95 |
 | Simple guess (size × area price per sq ft) | 16.7% | 0.80 |
 
-- The best model is off by about 5% on average (about $27,500), three times better than the simple guess.
+- The best model is off by about 5% on average (about $27,900), three times better than the simple guess.
 - The house itself (size, rooms, age) matters most. The area's price trend and location come next. Nearby schools and hospitals add little once location is known.
 - Location can double the price: the same typical house is estimated at $694,000 in one part of Charlotte and $328,000 in another.
 - Limitation: it predicts the 2023 assessed value, not today's sale price, and it is less accurate for the cheapest and most expensive homes.
