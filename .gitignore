@@ -20,3 +20,6 @@ reports/*
 # results without personal data are shared; validation_houses.csv (parcel IDs) is not
 !reports/training_metrics.csv
 !reports/best_hyperparameters.json
+
+# Claude Code worktrees (local only)
+.claude/worktrees/

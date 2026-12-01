@@ -23,6 +23,8 @@ dependencies = [
 [project.optional-dependencies]
 # Only needed if "xgboost" is added back to training.MODEL_TYPES: uv sync --extra xgboost
 xgboost = ["xgboost>=3.4.1"]
+# Only for bin/run_on_aws.py: uv run --extra aws python bin/run_on_aws.py
+aws = ["boto3>=1.44.15"]
 
 [tool.uv]
 package = false
