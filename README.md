@@ -69,12 +69,13 @@ uv run pytest
 
 ## Run on AWS (serverless)
 
-One command runs the whole pipeline on AWS. A SageMaker Processing job downloads the county and places data, builds the features, trains and evaluates, then shuts itself down (about 1.5 hours, roughly $0.50 an hour). Only the feature table (no owner names, addresses or deed numbers), the models and the reports are saved to S3; the raw county data stays inside the job and is deleted with it. The script then creates the Athena tables over the S3 files. The job runs the last commit, not uncommitted changes.
+One command runs the whole pipeline on AWS. A SageMaker Processing job downloads the county and places data, builds the features, trains and evaluates, then shuts itself down (about 1.5 hours on `ml.m5.2xlarge`, longer on the default `ml.t3.xlarge`, which costs about $0.20 an hour). Only the feature table (no owner names, addresses or deed numbers), the models and the reports are saved to S3; the raw county data stays inside the job and is deleted with it. The script then creates the Athena tables over the S3 files. The job runs the last commit, not uncommitted changes.
 
 **1. One-time setup**
 
 - The AWS CLI signed in (`aws configure`) with region `us-east-1`.
 - A SageMaker execution role (SageMaker AI → Role manager, or an existing one) that can read and write the S3 bucket. SageMaker's default role policies cover buckets whose names start with `sagemaker-`. Get its ARN with `aws iam get-role --role-name ROLE_NAME --query Role.Arn --output text`.
+- Quota for the instance type: Service Quotas → Amazon SageMaker → "ml.t3.xlarge for processing job usage" must be at least 1. New accounts often have 0 for faster types such as `ml.m5.2xlarge`; request an increase there, then pass `--instance-type ml.m5.2xlarge`.
 
 **2. Run**
 

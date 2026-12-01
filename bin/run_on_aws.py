@@ -20,8 +20,10 @@ REGION = "us-east-1"
 # ponytail: AWS's scikit-learn image for us-east-1, used only for its pip (uv installs
 # Python 3.14 itself); another region needs that region's image URI.
 IMAGE = "683313688378.dkr.ecr.us-east-1.amazonaws.com/sagemaker-scikit-learn:1.2-1-cpu-py3"
-INSTANCE_TYPE = "ml.m5.2xlarge"
-MAX_HOURS = 4  # a run takes about 1.5 hours; a job stopped at this limit uploads nothing
+# New accounts may only have quota for ml.t3 processing instances (Service Quotas →
+# SageMaker → "<type> for processing job usage"); ml.m5.2xlarge, if allowed, is about twice as fast.
+INSTANCE_TYPE = "ml.t3.xlarge"
+MAX_HOURS = 8  # about 1.5 hours on ml.m5.2xlarge, longer on ml.t3.xlarge; a stopped job uploads nothing
 DATABASE = "house_price"
 
 CODE_DIR = "/opt/ml/processing/input/code"
@@ -39,7 +41,7 @@ TABLES = {"features": "features/", "training_metrics": "athena/training_metrics/
 
 JOB_SCRIPT = f"""set -euo pipefail
 mkdir -p {WORK_DIR} && tar xzf {CODE_DIR}/code.tar.gz -C {WORK_DIR} && cd {WORK_DIR}
-export UV_CACHE_DIR={WORK_DIR}/.uv-cache UV_PYTHON_INSTALL_DIR={WORK_DIR}/.uv-python
+export UV_CACHE_DIR={WORK_DIR}/.uv-cache UV_PYTHON_INSTALL_DIR={WORK_DIR}/.uv-python PYTHONUNBUFFERED=1
 pip install --quiet uv
 uv sync --locked --no-dev
 uv run --no-sync python -m src.pipeline --only ingest,preprocess,features,train,evaluate
@@ -50,7 +52,7 @@ cp reports/training_metrics.csv {OUT_DIR}/training_metrics/
 """
 
 
-def job_request(name, bucket, role):
+def job_request(name, bucket, role, instance_type=INSTANCE_TYPE):
     """Arguments for sagemaker.create_processing_job."""
     s3 = f"s3://{bucket}/"
     return {
@@ -64,7 +66,7 @@ def job_request(name, bucket, role):
                 "S3Uri": s3 + prefix, "LocalPath": f"{OUT_DIR}/{folder}", "S3UploadMode": "EndOfJob"}}
             for folder, prefix in OUTPUTS.items()]},
         "ProcessingResources": {"ClusterConfig": {
-            "InstanceCount": 1, "InstanceType": INSTANCE_TYPE, "VolumeSizeInGB": 30}},
+            "InstanceCount": 1, "InstanceType": instance_type, "VolumeSizeInGB": 30}},
         "StoppingCondition": {"MaxRuntimeInSeconds": MAX_HOURS * 3600},
     }
 
@@ -77,7 +79,7 @@ def table_ddl(table, columns, location):
             f"LOCATION '{location}' TBLPROPERTIES ('skip.header.line.count'='1')")
 
 
-def run_job(session, bucket, role):
+def run_job(session, bucket, role, instance_type):
     """Upload the last commit, start the job and wait for it to finish."""
     s3, sm = session.client("s3"), session.client("sagemaker")
     try:
@@ -90,8 +92,8 @@ def run_job(session, bucket, role):
     name = time.strftime("house-price-%Y%m%d-%H%M%S")
     s3.put_object(Bucket=bucket, Key=f"code/{name}/code.tar.gz", Body=git("archive", "--format=tar.gz", "HEAD"))
     s3.put_object(Bucket=bucket, Key=f"code/{name}/job.sh", Body=JOB_SCRIPT.encode())
-    sm.create_processing_job(**job_request(name, bucket, role))
-    print(f"started {name} (logs: CloudWatch /aws/sagemaker/ProcessingJobs). Waiting, about 1.5 hours;\n"
+    sm.create_processing_job(**job_request(name, bucket, role, instance_type))
+    print(f"started {name} (logs: CloudWatch /aws/sagemaker/ProcessingJobs). Waiting, 1.5-3 hours;\n"
           "Ctrl+C stops waiting, not the job. If you stop, run with --tables-only once it has finished.")
     while (job := sm.describe_processing_job(ProcessingJobName=name))["ProcessingJobStatus"] in ("InProgress", "Stopping"):
         time.sleep(60)
@@ -114,7 +116,10 @@ def create_tables(session, bucket):
     s3, athena = session.client("s3"), session.client("athena")
     run_query(athena, f"CREATE DATABASE IF NOT EXISTS {DATABASE}", bucket)
     for table, prefix in TABLES.items():
-        key = s3.list_objects_v2(Bucket=bucket, Prefix=prefix)["Contents"][0]["Key"]
+        files = s3.list_objects_v2(Bucket=bucket, Prefix=prefix).get("Contents")
+        if not files:
+            raise SystemExit(f"no file under s3://{bucket}/{prefix} yet; run the job first")
+        key = files[0]["Key"]
         columns = s3.get_object(Bucket=bucket, Key=key, Range="bytes=0-4095")["Body"].read().decode().splitlines()[0].split(",")
         run_query(athena, f"DROP TABLE IF EXISTS {DATABASE}.{table}", bucket)
         run_query(athena, table_ddl(table, columns, f"s3://{bucket}/{prefix}"), bucket)
@@ -125,6 +130,7 @@ def main():
     parser = argparse.ArgumentParser(description="Run the pipeline on SageMaker and set up the Athena tables.")
     parser.add_argument("--role", help="ARN of the SageMaker execution role (needed to start the job)")
     parser.add_argument("--bucket", help=f"S3 bucket (default: sagemaker-{REGION}-ACCOUNT_ID)")
+    parser.add_argument("--instance-type", default=INSTANCE_TYPE, help=f"default {INSTANCE_TYPE}")
     parser.add_argument("--tables-only", action="store_true", help="only recreate the Athena tables")
     args = parser.parse_args()
     if not (args.role or args.tables_only):
@@ -134,7 +140,7 @@ def main():
     session = boto3.Session(region_name=REGION)
     bucket = args.bucket or f"sagemaker-{REGION}-{session.client('sts').get_caller_identity()['Account']}"
     if not args.tables_only:
-        run_job(session, bucket, args.role)
+        run_job(session, bucket, args.role, args.instance_type)
     create_tables(session, bucket)
 
 
